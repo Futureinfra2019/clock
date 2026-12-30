@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="robots" content="noindex">
+<title>우리집 시계</title>
+<style>
+/* 글자 크기 단위(rem)는 스크립트가 화면 크기에 맞춘다: 960x600에서 1rem = 16px */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+body {
+  color: #fff; font-family: Roboto, "Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+.fill { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+#scene svg { width: 100%; height: 100%; display: block; }
+.photo { background-size: cover; background-position: center; opacity: 0; transition: opacity 2s; }
+.photo.on { opacity: 1; }
+#shade { background: linear-gradient(rgba(0,0,0,.12), rgba(0,0,0,.05) 35%, rgba(0,0,0,.62)); }
+
+#top { position: absolute; left: 3rem; right: 3rem; top: 2.2rem; }
+#date { font-size: 1.9rem; font-weight: 400; }
+#clock { display: flex; align-items: baseline; margin-left: -.4rem; line-height: 1; font-variant-numeric: tabular-nums; }
+#time { font-size: 13.5rem; font-weight: 300; letter-spacing: -.04em; }
+#ampm { font-size: 2.2rem; margin-left: 1.4rem; }
+#tip { font-size: 1.5rem; margin-top: .3rem; min-height: 2rem; }
+
+#weather { position: absolute; left: 3rem; right: 3rem; bottom: 1.8rem; display: flex; }
+.city { flex: 1; min-width: 0; }
+.city + .city { margin-left: 2rem; padding-left: 2rem; border-left: 1px solid rgba(255,255,255,.35); }
+.now { display: flex; align-items: center; }
+.temp { font-size: 4.2rem; font-weight: 300; line-height: 1; min-width: 7.2rem; font-variant-numeric: tabular-nums; }
+.name { font-size: 1.5rem; font-weight: 500; }
+.detail { font-size: 1.1rem; margin-top: .2rem; white-space: nowrap; }
+.hours { display: flex; justify-content: space-between; margin-top: .9rem; font-size: 1.05rem; text-align: center; font-variant-numeric: tabular-nums; }
+.hours b { display: block; font-size: 1.25rem; font-weight: 500; margin-top: .15rem; }
+.hours span { display: block; opacity: .85; }
+
+/* 액자: 사진을 가리지 않게 시계를 줄인다 */
+.frame #top { top: auto; bottom: 1.8rem; right: auto; }
+.frame #time { font-size: 6rem; }
+.frame #ampm { font-size: 1.4rem; margin-left: .7rem; }
+.frame #date { font-size: 1.4rem; }
+.frame #tip, .frame .hours, .frame .detail { display: none; }
+.frame #weather { left: auto; bottom: 2.2rem; }
+.frame .temp { font-size: 2.6rem; min-width: 0; margin-right: .8rem; }
+
+/* 밤: 검은 바탕에 어두운 시계만 */
+#night { display: none; background: #000; color: #8a5a3c; }
+.night #night { display: block; }
+#nightClock { position: absolute; left: 50%; top: 50%; text-align: center; font-variant-numeric: tabular-nums; }
+#nightTime { font-size: 9rem; font-weight: 300; line-height: 1; }
+#nightSub { font-size: 1.3rem; margin-top: .8rem; }
+
+#menu { position: absolute; top: 1.6rem; right: 2rem; display: none; }
+#menu.open { display: block; }
+#menu button {
+  font: inherit; font-size: 1.2rem; color: #fff; background: rgba(20,24,32,.85); border: 0;
+  min-width: 5rem; padding: .9rem 1.1rem; margin-left: .4rem; border-radius: .5rem;
+}
+#menu button.sel { background: #fff; color: #14181f; }
+</style>
+</head>
+<body>
+<div id="scene" class="fill">
+  <svg viewBox="0 0 960 600" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop id="s0" offset="0"/><stop id="s1" offset=".75"/>
+    </linearGradient></defs>
+    <rect width="960" height="600" fill="url(#sky)"/>
+    <g id="stars" fill="#fff"></g>
+    <circle id="orb" r="30"/>
+    <path id="h0" d="M0 385 L90 335 L170 365 L290 290 L400 360 L510 315 L640 375 L760 300 L870 350 L960 320 V600 H0Z"/>
+    <path id="h1" d="M0 440 C130 380 230 400 340 430 S560 380 690 415 S880 440 960 390 V600 H0Z"/>
+    <path id="h2" d="M0 500 C180 450 330 490 500 480 S800 440 960 490 V600 H0Z"/>
+  </svg>
+</div>
+<div id="photoA" class="fill photo"></div>
+<div id="photoB" class="fill photo"></div>
+<canvas id="fall" class="fill"></canvas>
+<div id="shade" class="fill"></div>
+
+<div id="top">
+  <div id="date"></div>
+  <div id="clock"><span id="time"></span><span id="ampm"></span></div>
+  <div id="tip"></div>
+</div>
+<div id="weather"></div>
+
+<div id="night" class="fill"><div id="nightClock"><div id="nightTime"></div><div id="nightSub"></div></div></div>
+<div id="menu"></div>
+
+<!-- 사진 목록. 사진을 넣는 방법은 이 파일 안에 적혀 있다 -->
+<script src="photos/list.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var CITIES = [
+    { name: '성남', lat: 37.4200, lon: 127.1267 },
+    { name: '안양', lat: 37.3943, lon: 126.9568 }
+  ];
+  var NIGHT_START = 23, NIGHT_END = 6;   // 밤 화면: 23시부터 6시 전까지
+  var PHOTO_SECONDS = 30;
+  var WEATHER_MINUTES = 15;
+
+  var PHOTOS = window.PHOTOS || [];
+  var DAYS = ['일', '월', '화', '수', '목', '금', '토'];
+  function $(id) { return document.getElementById(id); }
+
+  // 확인용: ?hour=14 는 시각을, ?sky=rain 또는 snow 는 날씨 효과를 흉내 낸다
+  function param(key) {
+    var m = new RegExp('[?&]' + key + '=([^&]*)').exec(location.search);
+    return m ? m[1] : null;
+  }
+  function now() {
+    var d = new Date();
+    if (param('hour') !== null) d.setHours(+param('hour'));
+    return d;
+  }
+  function load(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+  function save(key, value) { try { localStorage.setItem(key, value); } catch (e) {} }
+
+  /* ---------- 풍경 ---------- */
+  // [시각, 하늘 위, 하늘 아래, 먼 산, 중간 산, 가까운 산]
+  var SKY = [
+    [0,  '#070d1f', '#16233f', '#111c33', '#0c1527', '#070d19'],
+    [5,  '#101a38', '#3b3f66', '#22294a', '#171d36', '#0d1222'],
+    [7,  '#3a5c8f', '#dd9a7c', '#59607f', '#3a4560', '#212a3c'],
+    [10, '#23679f', '#7fb0cc', '#4f7f94', '#35645f', '#1e4640'],
+    [16, '#28639a', '#8fb2c4', '#547d90', '#3a6260', '#20443f'],
+    [18, '#33406f', '#d07a5c', '#4d4766', '#322f4b', '#1b1b30'],
+    [20, '#111a38', '#333a61', '#1e2645', '#141a31', '#0a0f1f'],
+    [24, '#070d1f', '#16233f', '#111c33', '#0c1527', '#070d19']
+  ];
+  function mix(a, b, t) {
+    var out = [];
+    for (var i = 1; i < 7; i += 2) {
+      var x = parseInt(a.substr(i, 2), 16), y = parseInt(b.substr(i, 2), 16);
+      out.push(Math.round(x + (y - x) * t));
+    }
+    return 'rgb(' + out.join(',') + ')';
+  }
+  function drawScene(d) {
+    var h = d.getHours() + d.getMinutes() / 60, i = 0;
+    while (h >= SKY[i + 1][0]) i++;
+    var a = SKY[i], b = SKY[i + 1], t = (h - a[0]) / (b[0] - a[0]);
+    $('s0').setAttribute('stop-color', mix(a[1], b[1], t));
+    $('s1').setAttribute('stop-color', mix(a[2], b[2], t));
+    for (var k = 0; k < 3; k++) $('h' + k).setAttribute('fill', mix(a[3 + k], b[3 + k], t));
+    var day = h >= 6.5 && h < 18.5;
+    var p = day ? (h - 6.5) / 12 : ((h + 24 - 18.5) % 24) / 12;
+    $('orb').setAttribute('cx', 560 + p * 340);
+    $('orb').setAttribute('cy', 330 - Math.sin(p * Math.PI) * 230);
+    $('orb').setAttribute('fill', day ? '#ffe9b8' : '#dfe5f2');
+    $('stars').style.display = day ? 'none' : '';
+  }
+  (function () {
+    var s = '';
+    for (var i = 0; i < 60; i++) {
+      s += '<circle cx="' + (i * 397 % 960) + '" cy="' + (i * 211 % 310) + '" r="' + (i % 4 ? .8 : 1.4) + '" opacity=".7"/>';
+    }
+    $('stars').innerHTML = s;
+  })();
+
+  /* ---------- 비와 눈 ---------- */
+  var falling = null, drops = [], canvas = $('fall'), ctx = canvas.getContext('2d');
+  function setFalling(kind) {
+    if (kind === falling) return;
+    falling = kind;
+    drops = [];
+    for (var i = 0; kind && i < 80; i++) drops.push({ x: Math.random(), y: Math.random(), v: .6 + Math.random() * .6 });
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
+  // 기기가 뜨거워지지 않게 초당 25번만 그린다
+  setInterval(function () {
+    if (!falling || document.hidden || document.body.className === 'night') return;
+    var w = canvas.width, h = canvas.height, snow = falling === 'snow';
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = ctx.fillStyle = snow ? 'rgba(255,255,255,.8)' : 'rgba(215,230,245,.45)';
+    ctx.beginPath();
+    drops.forEach(function (p) {
+      p.y += p.v * (snow ? .004 : .035);
+      if (snow) p.x += Math.sin(p.y * 12 + p.v * 9) * .0006;
+      if (p.y > 1) { p.y = -.05; p.x = Math.random(); }
+      var x = p.x * w, y = p.y * h;
+      if (snow) { ctx.moveTo(x, y); ctx.arc(x, y, p.v * 2.4, 0, 7); }
+      else { ctx.moveTo(x, y); ctx.lineTo(x - 2, y + 20 * p.v); }
+    });
+    if (snow) ctx.fill(); else ctx.stroke();
+  }, 40);
+
+  /* ---------- 날씨 (Open-Meteo, 가입이나 키가 필요 없다) ---------- */
+  var weather = null;
+  function label(code) {
+    if (code === 0) return '맑음';
+    if (code === 1) return '대체로 맑음';
+    if (code === 2) return '구름 조금';
+    if (code === 3) return '흐림';
+    if (code === 45 || code === 48) return '안개';
+    if (code <= 57) return '이슬비';
+    if (code === 66 || code === 67) return '어는 비';
+    if (code <= 65) return '비';
+    if (code <= 77) return '눈';
+    if (code <= 82) return '소나기';
+    if (code <= 86) return '눈';
+    return '뇌우';
+  }
+  function kindOf(code) {
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+    return code >= 51 ? 'rain' : null;
+  }
+  // 환경부 초미세먼지(PM2.5) 등급
+  function dust(v) {
+    if (v === null || v === undefined) return '';
+    return '초미세 ' + (v <= 15 ? '좋음' : v <= 35 ? '보통' : v <= 75 ? '나쁨' : '매우 나쁨');
+  }
+  function getJSON(url) {
+    return fetch(url).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+  }
+  function fetchWeather() {
+    var where = 'latitude=' + CITIES.map(function (c) { return c.lat; }).join(',') +
+      '&longitude=' + CITIES.map(function (c) { return c.lon; }).join(',') + '&timezone=Asia%2FSeoul&timeformat=unixtime';
+    var forecast = getJSON('https://api.open-meteo.com/v1/forecast?' + where +
+      '&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code,precipitation_probability' +
+      '&daily=temperature_2m_max,temperature_2m_min&forecast_days=2');
+    // 미세먼지는 실패해도 날씨는 보여 준다
+    var air = getJSON('https://air-quality-api.open-meteo.com/v1/air-quality?' + where + '&current=pm2_5')
+      .catch(function () { return null; });
+    Promise.all([forecast, air]).then(function (r) {
+      weather = { at: Date.now(), cities: r[0], air: r[1] };
+      save('weather', JSON.stringify(weather));
+      drawWeather();
+    }).catch(drawWeather);
+  }
+  function nextHours(city) {
+    var out = [], t = city.hourly.time, sec = Date.now() / 1000;
+    for (var i = 0; i < t.length && out.length < 13; i++) {
+      if (t[i] > sec) out.push({
+        hour: new Date(t[i] * 1000).getHours(), temp: city.hourly.temperature_2m[i],
+        code: city.hourly.weather_code[i], rain: city.hourly.precipitation_probability[i]
+      });
+    }
+    return out;
+  }
+  function deg(v) { return String(Math.round(v)).replace(/^-0$/, '0').replace('-', '−') + '°'; }
+
+  function drawWeather() {
+    var stale = !weather || Date.now() - weather.at > 3 * 3600 * 1000;   // 3시간 지난 날씨는 숨긴다
+    if (stale) {
+      $('weather').innerHTML = CITIES.map(function (c) {
+        return '<div class="city"><div class="now"><div class="temp">–</div><div><div class="name">' + c.name +
+          '</div><div class="detail">날씨를 불러오지 못했어요</div></div></div></div>';
+      }).join('');
+      $('tip').textContent = '';
+      setFalling(param('sky'));
+      return;
+    }
+    var tips = [], kind = null;
+    $('weather').innerHTML = CITIES.map(function (c, n) {
+      var w = weather.cities[n], pm = weather.air && weather.air[n] ? weather.air[n].current.pm2_5 : null;
+      var hours = nextHours(w);
+      kind = kind || kindOf(w.current.weather_code);
+      var wet = hours.filter(function (x) { return x.rain >= 50 && kindOf(x.code); })[0];
+      if (wet) tips.push(c.name + ' ' + wet.hour + '시쯤 ' + (kindOf(wet.code) === 'snow' ? '눈' : '비'));
+      return '<div class="city"><div class="now"><div class="temp">' + deg(w.current.temperature_2m) + '</div><div>' +
+        '<div class="name">' + c.name + '&ensp;' + label(w.current.weather_code) + '</div>' +
+        '<div class="detail">최저 ' + deg(w.daily.temperature_2m_min[0]) + '&ensp;최고 ' + deg(w.daily.temperature_2m_max[0]) +
+        (pm === null ? '' : '&ensp;' + dust(pm)) + '</div></div></div>' +
+        '<div class="hours">' + [0, 3, 6, 9, 12].map(function (i) {
+          var x = hours[i];
+          return x ? '<div>' + x.hour + '시<b>' + deg(x.temp) + '</b><span>' + (kindOf(x.code) ? x.rain + '%' : label(x.code).replace('대체로 ', '').replace('구름 조금', '구름')) + '</span></div>' : '';
+        }).join('') + '</div></div>';
+    }).join('');
+    $('tip').textContent = tips.length ? tips.join(', ') + ' 예보. 우산 챙기세요' : '';
+    setFalling(param('sky') || kind);
+  }
+
+  /* ---------- 사진 ---------- */
+  var photoIndex = -1, front = 'photoA';
+  function nextPhoto() {
+    if (!PHOTOS.length || document.body.className === 'night') return;
+    photoIndex = (photoIndex + 1) % PHOTOS.length;
+    var url = 'photos/' + encodeURIComponent(PHOTOS[photoIndex]), img = new Image();
+    img.onload = function () {
+      var back = front === 'photoA' ? 'photoB' : 'photoA';
+      $(back).style.backgroundImage = 'url("' + url + '")';
+      $(back).className = 'fill photo on';
+      $(front).className = 'fill photo';
+      front = back;
+    };
+    img.src = url;
+  }
+
+  /* ---------- 화면 전환 ---------- */
+  var MODES = [['auto', '자동'], ['home', '홈'], ['frame', '액자'], ['night', '밤']];
+  var mode = load('mode') || 'auto', menuTimer;
+  function applyMode() {
+    var h = now().getHours(), view = mode;
+    if (mode === 'auto') view = h >= NIGHT_START || h < NIGHT_END ? 'night' : 'home';
+    if (document.body.className !== view) document.body.className = view;
+  }
+  function drawMenu() {
+    $('menu').innerHTML = MODES.map(function (m) {
+      return '<button data-mode="' + m[0] + '"' + (m[0] === mode ? ' class="sel"' : '') + '>' + m[1] + '</button>';
+    }).join('');
+  }
+  document.addEventListener('click', function (e) {
+    var picked = e.target.getAttribute('data-mode');
+    if (picked) { mode = picked; save('mode', mode); drawMenu(); applyMode(); }
+    $('menu').className = 'open';
+    clearTimeout(menuTimer);
+    menuTimer = setTimeout(function () { $('menu').className = ''; }, 5000);
+    keepAwake();
+  });
+
+  /* ---------- 화면 꺼짐 방지 (브라우저가 지원할 때만) ---------- */
+  var lock = null;
+  function keepAwake() {
+    if (lock || document.hidden || !navigator.wakeLock) return;
+    navigator.wakeLock.request('screen').then(function (l) {
+      lock = l;
+      l.addEventListener('release', function () { lock = null; });
+    }).catch(function () {});
+  }
+  document.addEventListener('visibilitychange', keepAwake);
+
+  /* ---------- 시계 ---------- */
+  var lastMinute = -1;
+  function tick() {
+    var d = now(), m = d.getMinutes();
+    if (m === lastMinute) return;
+    lastMinute = m;
+    var h = d.getHours(), text = (h % 12 || 12) + ':' + (m < 10 ? '0' : '') + m;
+    var date = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + DAYS[d.getDay()] + '요일';
+    $('time').textContent = $('nightTime').textContent = text;
+    $('ampm').textContent = h < 12 ? '오전' : '오후';
+    $('date').textContent = $('nightSub').textContent = date;
+    // 잔상을 줄이려고 밤 시계 자리를 1분마다 옮긴다
+    $('nightClock').style.transform = 'translate(calc(-50% + ' + (m * 7 % 13 - 6) * 2 + 'vw), calc(-50% + ' + (m * 5 % 11 - 5) * 3 + 'vh))';
+    drawScene(d);
+    drawWeather();
+    applyMode();
+    keepAwake();
+  }
+
+  function resize() {
+    var w = window.innerWidth, h = window.innerHeight;
+    document.documentElement.style.fontSize = Math.min(w / 60, h / 37.5) + 'px';
+    canvas.width = w; canvas.height = h;
+    canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
+  }
+
+  window.addEventListener('resize', resize);
+  try { weather = JSON.parse(load('weather')); } catch (e) {}
+  resize();
+  drawMenu();
+  tick();
+  setInterval(tick, 1000);
+  fetchWeather();
+  setInterval(fetchWeather, WEATHER_MINUTES * 60 * 1000);
+  window.addEventListener('online', fetchWeather);
+  nextPhoto();
+  setInterval(nextPhoto, PHOTO_SECONDS * 1000);
+})();
+</script>
+</body>
+</html>
