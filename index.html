@@ -304,10 +304,11 @@ body {
   function drawMenu() {
     $('menu').innerHTML = MODES.map(function (m) {
       return '<button data-mode="' + m[0] + '"' + (m[0] === mode ? ' class="sel"' : '') + '>' + m[1] + '</button>';
-    }).join('');
+    }).join('') + '<button data-go="mic.html">시험</button>';   // 기기에 주소창이 없어 메뉴로 연다
   }
   document.addEventListener('click', function (e) {
-    var picked = e.target.getAttribute('data-mode');
+    var picked = e.target.getAttribute('data-mode'), go = e.target.getAttribute('data-go');
+    if (go) { location.href = go; return; }
     if (picked) { mode = picked; save('mode', mode); drawMenu(); applyMode(); }
     $('menu').className = 'open';
     clearTimeout(menuTimer);

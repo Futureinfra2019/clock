@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>기기 시험</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { background: #14202b; color: #fff; font: 20px/1.45 Roboto, "Noto Sans KR", "Malgun Gothic", sans-serif; padding: 24px 32px; }
+h1 { font-size: 28px; font-weight: 500; }
+a { color: #9fd0ee; float: right; padding: 6px 0; }
+.row { display: flex; align-items: center; border-top: 1px solid #3a4c5b; padding: 12px 0; }
+.row:first-of-type { margin-top: 16px; }
+button { font: inherit; font-weight: 500; color: #14202b; background: #ffe0a3; border: 0; border-radius: 8px; width: 190px; min-height: 56px; flex: none; margin-right: 24px; }
+.result { flex: 1; min-width: 0; word-break: break-word; }
+#meter { height: 12px; background: #2a3b49; margin-top: 6px; }
+#bar { height: 100%; width: 0; background: #8fd6a0; }
+#info { border-top: 1px solid #3a4c5b; padding-top: 12px; font-size: 15px; color: #c3d0da; word-break: break-all; }
+</style>
+</head>
+<body>
+<a href="./">시계로 돌아가기</a>
+<h1>버튼을 위에서부터 눌러 보세요</h1>
+<div class="row"><button id="b1">1. 마이크</button><div class="result"><div id="r1">누르고 말하면 막대가 움직여야 합니다</div><div id="meter"><div id="bar"></div></div></div></div>
+<div class="row"><button id="b2">2. 음성 인식</button><div class="result" id="r2">누르고 "밤 화면"이라고 말해 보세요</div></div>
+<div class="row"><button id="b3">3. 소리 내기</button><div class="result" id="r3">누르면 "안녕하세요"라고 들려야 합니다</div></div>
+<div class="row"><button id="b4">4. 화면 유지</button><div class="result" id="r4">화면 꺼짐 방지를 쓸 수 있는지 봅니다</div></div>
+<div id="info"></div>
+<script>
+(function () {
+  'use strict';
+  function $(id) { return document.getElementById(id); }
+  function show(n, text) { $('r' + n).textContent = text; }
+  $('info').textContent = navigator.userAgent;
+
+  // 1. 마이크: 소리는 막대를 그리는 데만 쓰고 저장하거나 보내지 않는다. 10초 뒤 끈다
+  var stopMic = null;
+  $('b1').onclick = function () {
+    if (stopMic) stopMic();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return show(1, '안 됨: 마이크 기능이 없습니다');
+    var Audio = window.AudioContext || window.webkitAudioContext, ctx = new Audio();
+    show(1, '권한을 기다리는 중. 허용 창이 뜨면 허용을 누르세요');
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var analyser = ctx.createAnalyser(), data = new Uint8Array(analyser.fftSize), peak = 0;
+      ctx.createMediaStreamSource(stream).connect(analyser);
+      show(1, '듣는 중. 말해 보세요');
+      var timer = setInterval(function () {
+        analyser.getByteTimeDomainData(data);
+        var level = 0;
+        for (var i = 0; i < data.length; i++) level = Math.max(level, Math.abs(data[i] - 128) / 128);
+        peak = Math.max(peak, level);
+        $('bar').style.width = Math.min(100, level * 200) + '%';
+      }, 60);
+      var end = setTimeout(function () { stopMic(); }, 10000);
+      stopMic = function () {
+        clearInterval(timer); clearTimeout(end); stopMic = null;
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        ctx.close();
+        $('bar').style.width = '0';
+        show(1, (peak > .03 ? '됨' : '권한은 됐지만 소리가 거의 안 들어옴') + ' (최대 ' + Math.round(peak * 100) + '%)');
+      };
+    }).catch(function (e) { ctx.close(); show(1, '안 됨: ' + e.name + ' ' + e.message); });
+  };
+
+  // 2. 음성 인식
+  $('b2').onclick = function () {
+    var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (stopMic) stopMic();
+    if (!Rec) return show(2, '안 됨: 음성 인식 기능이 없습니다');
+    var rec = new Rec(), done = false;
+    function finish(text) { if (!done) { done = true; clearTimeout(limit); show(2, text); } }
+    var limit = setTimeout(function () { finish('안 됨: 15초 동안 반응이 없습니다'); try { rec.abort(); } catch (e) {} }, 15000);
+    rec.lang = 'ko-KR';
+    rec.onstart = function () { if (!done) show(2, '듣는 중. "밤 화면"이라고 말해 보세요'); };
+    rec.onresult = function (e) { finish('됨: "' + e.results[0][0].transcript + '"'); };
+    rec.onerror = function (e) { finish('안 됨: ' + e.error); };
+    rec.onend = function () { finish('안 됨: 알아들은 말이 없습니다'); };
+    show(2, '시작하는 중');
+    try { rec.start(); } catch (e) { finish('안 됨: ' + e.message); }
+  };
+
+  // 3. 소리 내기
+  $('b3').onclick = function () {
+    if (!window.speechSynthesis) return show(3, '안 됨: 말하기 기능이 없습니다');
+    var u = new SpeechSynthesisUtterance('안녕하세요'), started = false;
+    u.lang = 'ko-KR';
+    u.onstart = function () { started = true; show(3, '말하는 중'); };
+    u.onend = function () { show(3, '끝남. 소리가 들렸나요?'); };
+    u.onerror = function (e) { started = true; show(3, '안 됨: ' + e.error); };
+    show(3, '시작하는 중');
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+    setTimeout(function () { if (!started) show(3, '안 됨: 5초 동안 반응이 없습니다'); }, 5000);
+  };
+
+  // 4. 화면 꺼짐 방지
+  $('b4').onclick = function () {
+    if (!navigator.wakeLock) return show(4, '기능 없음. 지금처럼 화면이 안 꺼지면 괜찮습니다');
+    navigator.wakeLock.request('screen').then(function () { show(4, '됨'); })
+      .catch(function (e) { show(4, '안 됨: ' + e.name); });
+  };
+})();
+</script>
+</body>
+</html>
